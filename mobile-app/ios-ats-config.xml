@@ -1,0 +1,43 @@
+<!-- iOS App Transport Security (ATS) Configuration -->
+<!-- Add this to ios/MtaEasyGo/Info.plist under the main <dict> section -->
+
+<key>NSAppTransportSecurity</key>
+<dict>
+  <!-- Allow arbitrary loads for development (remove for production) -->
+  <key>NSAllowsArbitraryLoads</key>
+  <true/>
+  
+  <!-- Specific domain exceptions -->
+  <key>NSExceptionDomains</key>
+  <dict>
+    <!-- Allow localhost for simulator -->
+    <key>localhost</key>
+    <dict>
+      <key>NSIncludesSubdomains</key>
+      <true/>
+      <key>NSExceptionAllowsInsecureHTTPLoads</key>
+      <true/>
+      <key>NSExceptionRequiresForwardSecrecy</key>
+      <false/>
+    </dict>
+    
+    <!-- Allow your machine's IP for physical device -->
+    <key>192.168.1.134</key>
+    <dict>
+      <key>NSIncludesSubdomains</key>
+      <true/>
+      <key>NSExceptionAllowsInsecureHTTPLoads</key>
+      <true/>
+      <key>NSExceptionRequiresForwardSecrecy</key>
+      <false/>
+    </dict>
+  </dict>
+</dict>
+
+<!-- Instructions:
+1. Wait for 'npx expo run:ios' to complete
+2. Open ios/MtaEasyGo/Info.plist in Xcode or text editor
+3. Add the above configuration under the main <dict> section
+4. Rebuild the app: npx expo run:ios
+5. Test with both simulator and physical device
+-->

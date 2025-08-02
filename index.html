@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MTA Easy Go - Complete NYC Transit App</title>
+    <link rel="stylesheet" href="styles.css">
+    <meta name="description" content="MTA Easy Go - A modern, user-friendly NYC transit app with real-time guidance">
+    <meta name="theme-color" content="#0039A6">
+    <style>
+        
+        body {
+            font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .phone {
+            max-width: 375px;
+            margin: 0 auto;
+            background: #000;
+            border-radius: 30px;
+            padding: 10px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+        }
+        
+        .screen {
+            background: #fff;
+            border-radius: 20px;
+            min-height: 700px;
+            overflow: hidden;
+            position: relative;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
+            color: white;
+            padding: 50px 20px 20px;
+            text-align: center;
+        }
+        
+        .time {
+            font-size: 14px;
+            opacity: 0.8;
+        }
+        
+        .title {
+            font-size: 24px;
+            font-weight: 700;
+            margin-top: 10px;
+        }
+        
+        .main-action {
+            background: #fff;
+            margin: 20px;
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+            border-left: 4px solid #FF6B35;
+        }
+        
+        .action-header {
+            color: #FF6B35;
+            font-size: 14px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 8px;
+        }
+        
+        .action-title {
+            font-size: 20px;
+            font-weight: 700;
+            color: #1a1a1a;
+            margin-bottom: 12px;
+        }
+        
+        .recommendation {
+            background: #f8fafc;
+            padding: 16px;
+            border-radius: 12px;
+            margin: 16px 0;
+        }
+        
+        .route-option {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: #fff;
+            padding: 16px;
+            border-radius: 12px;
+            margin: 12px 0;
+            border: 2px solid #E8F4FD;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        
+        .route-option:hover {
+            border-color: #64748b;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(100, 116, 139, 0.15);
+        }
+        
+        .route-info {
+            flex: 1;
+        }
+        
+        .route-name {
+            font-weight: 600;
+            color: #1a1a1a;
+            font-size: 16px;
+        }
+        
+        .route-details {
+            color: #666;
+            font-size: 14px;
+            margin-top: 4px;
+        }
+        
+        .route-status {
+            text-align: right;
+        }
+        
+        .time-estimate {
+            font-weight: 700;
+            color: #64748b;
+            font-size: 18px;
+        }
+        
+        .reliability {
+            font-size: 12px;
+            color: #28a745;
+            margin-top: 4px;
+        }
+        
+        .bottom-nav {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: #fff;
+            padding: 20px;
+            border-top: 1px solid #eee;
+        }
+        
+        .nav-buttons {
+            display: flex;
+            gap: 12px;
+        }
+        
+        .nav-btn {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        
+        .nav-btn.primary {
+            background: #64748b;
+            color: white;
+        }
+        
+        .nav-btn.secondary {
+            background: #f5f5f5;
+            color: #666;
+        }
+        
+        .alert-badge {
+            background: #FF6B35;
+            color: white;
+            font-size: 10px;
+            padding: 4px 8px;
+            border-radius: 12px;
+            margin-left: 8px;
+        }
+        
+        /* Additional inline styles for demo */
+        .route-option:focus {
+            outline: 3px solid #0039A6;
+            outline-offset: 2px;
+        }
+        
+        .nav-btn:focus {
+            outline: 3px solid #0039A6;
+            outline-offset: 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="phone">
+        <div class="screen" id="home">
+            <div class="header">
+                <div class="time">Tuesday, 8:45 AM</div>
+                <div class="title">Your Next Trip</div>
+            </div>
+            
+            <div class="main-action">
+                <div class="action-header">⚠️ Delay Alert</div>
+                <div class="action-title">Q train delayed 15 min</div>
+                <div style="color: #666; margin-bottom: 16px;">Signal problems at 14th St-Union Sq</div>
+                
+                <div class="recommendation">
+                    <strong style="color: #64748b;">💡 We recommend:</strong><br>
+                    Take the N or R train instead - only 3 minutes longer but no delays reported
+                </div>
+            </div>
+            
+            <div style="padding: 0 20px;">
+                <h3 style="margin-bottom: 16px; color: #1a1a1a;">Your Options:</h3>
+                
+                <div class="route-option recommended" tabindex="0" role="button" aria-label="Recommended route: N/R Train to Atlantic Avenue, 28 minutes, on time" onclick="selectRoute('recommended')">
+                    <div class="route-info">
+                        <div class="route-name">🚇 N/R Train</div>
+                        <div class="route-details">Union Sq → Atlantic Av</div>
+                    </div>
+                    <div class="route-status">
+                        <div class="time-estimate">28 min</div>
+                        <div class="reliability">✅ On time</div>
+                    </div>
+                </div>
+                
+                <div class="route-option delayed" tabindex="0" role="button" aria-label="Original route: Q Train to Atlantic Avenue, 40 minutes, delayed" onclick="selectRoute('original')">
+                    <div class="route-info">
+                        <div class="route-name">🚇 Q Train</div>
+                        <div class="route-details">Union Sq → Atlantic Av</div>
+                    </div>
+                    <div class="route-status">
+                        <div class="time-estimate">40 min</div>
+                        <div class="reliability delayed"><span class="status-indicator delayed"></span>Delayed</div>
+                    </div>
+                </div>
+                
+                <div class="route-option" tabindex="0" role="button" aria-label="Alternative route: 4/5 Train with transfer, 32 minutes, usually reliable" onclick="selectRoute('alternative')">
+                    <div class="route-info">
+                        <div class="route-name">🚇 4/5 + Walk</div>
+                        <div class="route-details">Transfer at Brooklyn Bridge</div>
+                    </div>
+                    <div class="route-status">
+                        <div class="time-estimate">32 min</div>
+                        <div class="reliability"><span class="status-indicator warning"></span>Usually reliable</div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="bottom-nav">
+                <div class="nav-buttons">
+                    <button class="nav-btn secondary" onclick="showScreen('trip-history')">Recent Trips</button>
+                    <button class="nav-btn primary" onclick="showScreen('navigation')">Start Trip</button>
+                </div>
+            </div>
+        </div>
+        
+        <div class="screen hidden" id="navigation">
+            <div class="header">
+                <div class="time">Tuesday, 8:47 AM</div>
+                <div class="title">N Train Route</div>
+            </div>
+            
+            <div class="main-action">
+                <div class="action-header">Next Step</div>
+                <div class="action-title">Walk to Union Sq Station</div>
+                <div style="color: #666; margin-bottom: 16px;">2 minute walk • Use 14th St entrance</div>
+                
+                <div class="recommendation">
+                    <strong style="color: #2E5BFF;">💡 Pro tip:</strong><br>
+                    Stand in the middle of the platform for fastest boarding
+                </div>
+            </div>
+            
+            <div style="padding: 20px;">
+                <div style="background: #f8fafc; padding: 20px; border-radius: 12px; margin-bottom: 20px;">
+                    <h4 style="color: #64748b; margin-bottom: 12px;">Live Updates</h4>
+                    <div style="font-size: 14px; color: #666; line-height: 1.5;">
+                        • N train arriving in 4 minutes<br>
+                        • Normal crowding levels<br>
+                        • All doors opening at Atlantic Av
+                    </div>
+                    
+                    <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid #E5E7EB;">
+                        <button style="background: none; border: none; color: #64748b; font-size: 14px; cursor: pointer; display: flex; align-items: center; gap: 8px;">
+                            📊 View detailed metrics →
+                        </button>
+                        <button style="background: none; border: none; color: #64748b; font-size: 14px; cursor: pointer; display: flex; align-items: center; gap: 8px; margin-top: 8px;">
+                            💬 Community reports (12) →
+                        </button>
+                    </div>
+                </div>
+                
+                <div style="text-align: center; padding: 20px;">
+                    <div style="font-size: 48px; margin-bottom: 12px;">🚇</div>
+                    <div style="font-size: 18px; font-weight: 600;">Next train: 4 min</div>
+                    <div style="color: #666;">Then: 8 min, 12 min</div>
+                </div>
+            </div>
+            
+            <div class="bottom-nav">
+                <div class="nav-buttons">
+                    <button class="nav-btn secondary" onclick="showScreen('home')">Back</button>
+                    <button class="nav-btn primary">I'm on the train</button>
+                </div>
+            </div>
+        </div>
+        
+        <div class="screen hidden" id="trip-history">
+            <div class="header">
+                <div class="time">Tuesday, 8:45 AM</div>
+                <div class="title">Recent Trips</div>
+            </div>
+            
+            <div style="padding: 20px;">
+                <div class="route-option">
+                    <div class="route-info">
+                        <div class="route-name">🏠 Home → Work</div>
+                        <div class="route-details">Used Q train • Took 25 min</div>
+                    </div>
+                    <div class="route-status">
+                        <div style="font-size: 14px; color: #666;">Yesterday</div>
+                        <div class="reliability">✅ On time</div>
+                    </div>
+                </div>
+                
+                <div class="route-option">
+                    <div class="route-info">
+                        <div class="route-name">📍 Brooklyn Heights → Williamsburg</div>
+                        <div class="route-details">Used A train + L • Took 35 min</div>
+                    </div>
+                    <div class="route-status">
+                        <div style="font-size: 14px; color: #666;">Sunday</div>
+                        <div class="reliability">⚡ Reliable</div>
+                    </div>
+                </div>
+                
+                <div class="route-option">
+                    <div class="route-info">
+                        <div class="route-name">🎭 Times Square → Home</div>
+                        <div class="route-details">Used N/Q/R • Took 30 min</div>
+                    </div>
+                    <div class="route-status">
+                        <div style="font-size: 14px; color: #666;">Friday</div>
+                        <div class="reliability" style="color: #dc3545;">⏱️ Was delayed</div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="bottom-nav">
+                <div class="nav-buttons">
+                    <button class="nav-btn secondary" onclick="showScreen('home')">Back</button>
+                    <button class="nav-btn primary">Plan new trip</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script src="app.js"></script>
+</body>
+</html>

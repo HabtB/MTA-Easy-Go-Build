@@ -1,0 +1,95 @@
+// Simplified Prisma Schema for SQLite Testing
+// This is a minimal version to get the server running quickly
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Basic User model
+model User {
+  id          String   @id @default(uuid())
+  email       String   @unique
+  username    String?  @unique
+  firstName   String?
+  lastName    String?
+  isVerified  Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  tripHistory TripHistory[]
+  
+  @@map("users")
+}
+
+// Basic Trip History
+model TripHistory {
+  id          String   @id @default(uuid())
+  userId      String
+  fromStation String
+  toStation   String
+  startTime   DateTime
+  endTime     DateTime?
+  status      String   // "PLANNED", "IN_PROGRESS", "COMPLETED", "CANCELLED"
+  createdAt   DateTime @default(now())
+  
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("trip_history")
+}
+
+// Basic Station model
+model Station {
+  id          String   @id @default(cuid())
+  name        String
+  borough     String
+  latitude    Float
+  longitude   Float
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  arrivals TrainArrival[]
+  
+  @@map("stations")
+}
+
+// Basic Train Arrival
+model TrainArrival {
+  id          String   @id @default(cuid())
+  stationId   String
+  line        String   // "4", "5", "6", etc.
+  direction   String   // "N", "S"
+  arrivalTime DateTime
+  isDelayed   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  
+  // Relations
+  station Station @relation(fields: [stationId], references: [id], onDelete: Cascade)
+  
+  @@map("train_arrivals")
+}
+
+// Basic Service Alert
+model ServiceAlert {
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  severity    String   // "LOW", "MEDIUM", "HIGH", "CRITICAL"
+  alertType   String   // "DELAY", "SERVICE_CHANGE", "ELEVATOR_OUTAGE"
+  isActive    Boolean  @default(true)
+  startTime   DateTime
+  endTime     DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("service_alerts")
+}

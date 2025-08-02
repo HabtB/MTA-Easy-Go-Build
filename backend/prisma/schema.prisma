@@ -1,0 +1,315 @@
+// Enhanced Prisma Schema for MTA Easy Go Backend
+// SQLite-compatible version with essential models for NYC transit app
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Core User Management
+model User {
+  id          String   @id @default(uuid())
+  email       String   @unique
+  username    String?  @unique
+  passwordHash String
+  firstName   String?
+  lastName    String?
+  phoneNumber String?
+  isVerified  Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  lastLoginAt DateTime?
+  
+  // User preferences and accessibility
+  preferences UserPreferences?
+  savedPlaces String @default("")
+  
+  // Trip and route management
+  tripHistory    TripHistory[]
+  favoriteRoutes FavoriteRoute[]
+  
+  // Payment and OMNY integration
+  omnyAccount    OMNYAccount?
+  paymentMethods PaymentMethod[]
+  
+  // Notifications
+  notifications UserNotification[]
+  
+  @@map("users")
+}
+
+// User Preferences and Accessibility Settings
+model UserPreferences {
+  id                    String  @id @default(uuid())
+  userId                String  @unique
+  
+  // Accessibility preferences
+  highContrastMode      Boolean @default(false)
+  largeTextMode         Boolean @default(false)
+  voiceAnnouncementsOn  Boolean @default(false)
+  wheelchairAccessible  Boolean @default(false)
+  
+  // App preferences
+  defaultTransportMode  String  @default("subway") // "subway", "bus", "mixed"
+  pushNotificationsOn   Boolean @default(true)
+  locationSharingOn     Boolean @default(false)
+  
+  // Trip planning preferences
+  preferFasterRoutes    Boolean @default(true)
+  avoidTransfers        Boolean @default(false)
+  maxWalkingDistance    Int     @default(800) // meters
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("user_preferences")
+}
+
+// Trip History and Planning
+model TripHistory {
+  id          String   @id @default(uuid())
+  userId      String
+  
+  // Trip details
+  fromStation String
+  toStation   String
+  fromAddress String?
+  toAddress   String?
+  
+  // Timing
+  startTime     DateTime
+  endTime       DateTime?
+  plannedTime   Int      // minutes
+  actualTime    Int?     // minutes
+  
+  // Route information
+  transportMode String   // "subway", "bus", "walk", "mixed"
+  routeDetails  String   // JSON string for route steps
+  
+  // Trip status and experience
+  status        String   // "PLANNED", "IN_PROGRESS", "COMPLETED", "CANCELLED"
+  satisfaction  Int?     // 1-5 rating
+  
+  // Cost tracking
+  fareAmount    Float?
+  paymentMethod String?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("trip_history")
+}
+
+// Favorite Routes
+model FavoriteRoute {
+  id          String   @id @default(uuid())
+  userId      String
+  name        String   // User-defined name like "Home to Work"
+  
+  // Location details (stored as JSON strings)
+  fromLocation String  // JSON: {lat, lng, address, stationId?}
+  toLocation   String  // JSON: {lat, lng, address, stationId?}
+  routeData    String  // JSON: saved route details
+  
+  // Usage tracking
+  useCount     Int      @default(0)
+  lastUsed     DateTime?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("favorite_routes")
+}
+
+// OMNY Account Integration
+model OMNYAccount {
+  id            String   @id @default(uuid())
+  userId        String   @unique
+  omnyCardId    String   @unique
+  balance       Float    @default(0.0)
+  autoReload    Boolean  @default(false)
+  reloadAmount  Float?
+  reloadThreshold Float?
+  isActive      Boolean  @default(true)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions OMNYTransaction[]
+  
+  @@map("omny_accounts")
+}
+
+// Payment Methods
+model PaymentMethod {
+  id            String   @id @default(uuid())
+  userId        String
+  type          String   // "CREDIT_CARD", "DEBIT_CARD", "BANK_ACCOUNT"
+  last4         String
+  brand         String?  // "visa", "mastercard", etc.
+  expiryMonth   Int?
+  expiryYear    Int?
+  isDefault     Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  
+  // Stripe integration
+  stripePaymentMethodId String?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("payment_methods")
+}
+
+// OMNY Transactions
+model OMNYTransaction {
+  id            String   @id @default(uuid())
+  omnyAccountId String
+  type          String   // "RELOAD", "FARE_PAYMENT", "REFUND"
+  amount        Float
+  status        String   // "PENDING", "COMPLETED", "FAILED"
+  description   String?
+  
+  // Transaction metadata
+  stationId     String?
+  routeInfo     String?  // JSON string
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  omnyAccount OMNYAccount @relation(fields: [omnyAccountId], references: [id], onDelete: Cascade)
+  
+  @@map("omny_transactions")
+}
+
+// MTA Station Data
+model Station {
+  id          String   @id @default(cuid())
+  stationId   String   @unique // MTA station ID
+  name        String
+  borough     String
+  latitude    Float
+  longitude   Float
+  
+  // Station features
+  isAccessible      Boolean @default(false)
+  hasElevator       Boolean @default(false)
+  hasEscalator      Boolean @default(false)
+  
+  // Lines serving this station (stored as comma-separated string)
+  lines         String   // "4,5,6" or "N,Q,R,W"
+  
+  // Status
+  isActive      Boolean  @default(true)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  arrivals      TrainArrival[]
+  elevatorStatus ElevatorStatus[]
+  
+  @@map("stations")
+}
+
+// Real-time Train Arrivals
+model TrainArrival {
+  id          String   @id @default(cuid())
+  stationId   String
+  line        String   // "4", "5", "6", etc.
+  direction   String   // "N", "S"
+  destination String?  // "Times Sq-42 St"
+  
+  // Timing
+  arrivalTime     DateTime
+  scheduledTime   DateTime?
+  isDelayed       Boolean  @default(false)
+  delayMinutes    Int?
+  
+  // Real-time data
+  crowdingLevel   String?  // "LIGHT", "MODERATE", "HEAVY"
+  isExpress       Boolean  @default(false)
+  
+  createdAt DateTime @default(now())
+  
+  station Station @relation(fields: [stationId], references: [id], onDelete: Cascade)
+  
+  @@map("train_arrivals")
+}
+
+// Elevator Status for Accessibility
+model ElevatorStatus {
+  id          String   @id @default(cuid())
+  stationId   String
+  elevatorId  String   // MTA elevator ID
+  status      String   // "OPERATIONAL", "OUT_OF_SERVICE", "UNKNOWN"
+  description String?
+  
+  outageStart DateTime?
+  outageEnd   DateTime?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  station Station @relation(fields: [stationId], references: [id], onDelete: Cascade)
+  
+  @@map("elevator_status")
+}
+
+// Service Alerts
+model ServiceAlert {
+  id          String   @id @default(cuid())
+  alertId     String   @unique // MTA alert ID
+  title       String
+  description String
+  severity    String   // "LOW", "MEDIUM", "HIGH", "CRITICAL"
+  alertType   String   // "DELAY", "SERVICE_CHANGE", "ELEVATOR_OUTAGE", "PLANNED_WORK"
+  
+  // Affected services (stored as comma-separated strings)
+  affectedLines    String?  // "4,5,6"
+  affectedStations String?  // Station IDs
+  
+  // Timing
+  startTime   DateTime
+  endTime     DateTime?
+  isActive    Boolean  @default(true)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("service_alerts")
+}
+
+// User Notifications
+model UserNotification {
+  id          String   @id @default(uuid())
+  userId      String
+  type        String   // "SERVICE_ALERT", "DELAY_NOTIFICATION", "ROUTE_SUGGESTION"
+  title       String
+  message     String
+  data        String?  // JSON string for additional data
+  
+  isRead      Boolean  @default(false)
+  isArchived  Boolean  @default(false)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("user_notifications")
+}
