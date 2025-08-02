@@ -173,7 +173,11 @@ function TripResultsScreen({ route, navigation }) {
                   <View style={styles.timelineContent}>
                     <View style={styles.stepHeader}>
                       <Text style={styles.stepTitle}>
-                        {isWalk ? 'Walk' : `${leg.trainLine?.replace(' Line', '') || '1'} Train`}
+                        {isWalk ? 'Walk' : (() => {
+                          const line = leg.trainLine?.replace(' Line', '') || '1';
+                          const isBus = line === 'M19' || line === 'M4';
+                          return `${line} ${isBus ? 'Bus' : 'Train'}`;
+                        })()}
                       </Text>
                       <Text style={styles.stepDuration}>{String(leg.duration || 0)} min</Text>
                     </View>
