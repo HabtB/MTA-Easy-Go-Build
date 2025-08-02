@@ -11,9 +11,7 @@ import {
   Divider
 } from 'react-native-paper';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
-
-const API_BASE_URL = 'http://192.168.1.134:3000/api/v1';
+import { api } from '../config/api';
 
 const AlertsScreen = ({ navigation }) => {
   const [alerts, setAlerts] = useState([]);
@@ -29,56 +27,32 @@ const AlertsScreen = ({ navigation }) => {
   const loadAlerts = async () => {
     setLoading(true);
     try {
-      const token = await AsyncStorage.getItem('token');
+      console.log('🚨 Loading real-time MTA service alerts...');
       
-      // Mock alerts data - in real app, this would come from MTA feeds
-      const mockAlerts = [
-        {
-          id: 1,
-          type: 'service_change',
-          title: 'N/Q/R/W Service Change',
-          message: 'Due to signal problems, N/Q/R/W trains are running with delays in both directions.',
-          severity: 'moderate',
-          lines: ['N', 'Q', 'R', 'W'],
-          timestamp: new Date(Date.now() - 30 * 60 * 1000), // 30 minutes ago
-          isActive: true
-        },
-        {
-          id: 2,
-          type: 'planned_work',
-          title: 'Weekend Service Advisory',
-          message: 'L train service suspended between 8th Ave and Bedford Ave, Sat-Sun, 11:45 PM to 5 AM.',
-          severity: 'high',
-          lines: ['L'],
-          timestamp: new Date(Date.now() - 2 * 60 * 60 * 1000), // 2 hours ago
-          isActive: true
-        },
-        {
-          id: 3,
-          type: 'good_service',
-          title: '4/5/6 Express Service',
-          message: 'Good service on all 4/5/6 lines.',
-          severity: 'low',
-          lines: ['4', '5', '6'],
-          timestamp: new Date(Date.now() - 10 * 60 * 1000), // 10 minutes ago
-          isActive: true
-        },
-        {
-          id: 4,
-          type: 'elevator_outage',
-          title: 'Elevator Out of Service',
-          message: 'Elevator at Times Sq-42 St (N/Q/R/W/S/1/2/3/7) is out of service.',
-          severity: 'moderate',
-          lines: ['N', 'Q', 'R', 'W', '1', '2', '3', '7'],
-          timestamp: new Date(Date.now() - 45 * 60 * 1000), // 45 minutes ago
-          isActive: true
-        }
-      ];
-
-      setAlerts(mockAlerts);
+      // Fetch real-time alerts from backend
+      const response = await api.get('/trips/service-alerts');
+      const alertsData = response.data;
+      
+      if (alertsData.error) {
+        console.warn('Backend returned error:', alertsData.error);
+        // Use fallback data if backend fails
+        setAlerts([]);
+      } else {
+        // Transform backend data to match frontend expectations
+        const transformedAlerts = alertsData.alerts.map(alert => ({
+          ...alert,
+          timestamp: new Date(alert.timestamp) // Convert ISO string to Date object
+        }));
+        
+        setAlerts(transformedAlerts);
+        console.log('✅ Loaded', transformedAlerts.length, 'real-time alerts');
+      }
     } catch (error) {
       console.error('Error loading alerts:', error);
-      Alert.alert('Error', 'Failed to load service alerts');
+      Alert.alert('Error', 'Failed to load service alerts. Please check your connection.');
+      
+      // Set empty alerts on error
+      setAlerts([]);
     } finally {
       setLoading(false);
     }
@@ -105,11 +79,9 @@ const AlertsScreen = ({ navigation }) => {
         return;
       }
 
-      const response = await axios.post(
-        `${API_BASE_URL}/notifications/subscribe`,
-        { deviceToken: 'mock_device_token' },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const response = await api.post('/notifications/subscribe', {
+        deviceToken: 'mock_device_token'
+      });
 
       if (response.data.success) {
         setSubscribed(true);

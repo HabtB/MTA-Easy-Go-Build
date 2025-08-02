@@ -18,10 +18,13 @@ import {
   Chip,
   IconButton,
   Surface,
+  Menu,
+  Divider,
 } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import NetInfo from '@react-native-community/netinfo';
 import Toast from 'react-native-toast-message';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '../config/api';
 
 // Helper function to get train line colors (duplicated here; can be extracted to utils)
@@ -56,9 +59,95 @@ const getTrainLineColor = (line) => {
 function TripPlannerScreen({ navigation, route }) {
   const [from, setFrom] = useState(route?.params?.from || '');
   const [to, setTo] = useState(route?.params?.to || '');
+  
+  // Debug logging for Quick Trip parameters
+  useEffect(() => {
+    if (route?.params?.from || route?.params?.to) {
+      console.log('🚇 Quick Trip params received:', {
+        from: route.params.from,
+        to: route.params.to
+      });
+    }
+  }, [route?.params]);
+  
+  // Load trip history on component mount
+  useEffect(() => {
+    loadTripHistory();
+  }, []);
+  
+  // Trip history management
+  const loadTripHistory = async () => {
+    try {
+      const historyData = await AsyncStorage.getItem('tripHistory');
+      if (historyData) {
+        const history = JSON.parse(historyData);
+        // Sort by count (most frequent first) and take top 5
+        const sortedTrips = Object.entries(history)
+          .map(([key, data], index) => ({
+            id: index + 1,
+            from: data.from,
+            to: data.to,
+            count: data.count,
+            lastUsed: data.lastUsed
+          }))
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 5);
+        
+        setFrequentTrips(sortedTrips);
+        console.log('📊 Loaded trip history:', sortedTrips.length, 'frequent trips');
+      } else {
+        console.log('📊 No trip history found - new user');
+      }
+    } catch (error) {
+      console.error('Error loading trip history:', error);
+    }
+  };
+
+  const saveTripToHistory = async (fromLocation, toLocation) => {
+    try {
+      const tripKey = `${fromLocation}|${toLocation}`;
+      const historyData = await AsyncStorage.getItem('tripHistory');
+      const history = historyData ? JSON.parse(historyData) : {};
+      
+      if (history[tripKey]) {
+        // Increment count for existing trip
+        history[tripKey].count += 1;
+        history[tripKey].lastUsed = new Date().toISOString();
+      } else {
+        // Add new trip
+        history[tripKey] = {
+          from: fromLocation,
+          to: toLocation,
+          count: 1,
+          lastUsed: new Date().toISOString()
+        };
+      }
+      
+      await AsyncStorage.setItem('tripHistory', JSON.stringify(history));
+      console.log('💾 Saved trip to history:', tripKey);
+      
+      // Reload frequent trips to update the dropdown
+      await loadTripHistory();
+    } catch (error) {
+      console.error('Error saving trip to history:', error);
+    }
+  };
+
+  // Handle selecting a frequent trip
+  const handleFrequentTripSelect = (trip) => {
+    console.log('🚇 Selected frequent trip:', trip);
+    setFrom(trip.from);
+    setTo(trip.to);
+    setFrequentTripsMenuVisible(false);
+  };
+  
   const [selectedModes, setSelectedModes] = useState(['subway']);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  
+  // Smart trip suggestions state
+  const [frequentTripsMenuVisible, setFrequentTripsMenuVisible] = useState(false);
+  const [frequentTrips, setFrequentTrips] = useState([]);
   
   // 🔍 Autocomplete state
   const [fromSuggestions, setFromSuggestions] = useState([]);
@@ -348,6 +437,9 @@ function TripPlannerScreen({ navigation, route }) {
       console.log('📍 Parsed routes:', parsedRoutes.length, 'routes found');
       console.log('First route sample:', JSON.stringify(parsedRoutes[0], null, 2));
       
+      // Save successful trip to history for frequent trips dropdown
+      await saveTripToHistory(from, to);
+      
       // Navigate to the results screen with parsed routes
       console.log('🧭 Navigating to TripResults...');
       navigation.navigate('TripResults', { routes: parsedRoutes, from, to });
@@ -383,6 +475,59 @@ function TripPlannerScreen({ navigation, route }) {
         // CHANGE: Removed onTouchStart={hideSuggestions} to avoid potential interference with scroll gestures.
         // Instead, we'll hide suggestions on input blur (added below) and keyboard dismiss.
       >
+        {/* Frequent Trips Dropdown */}
+        <Card style={styles.frequentTripsCard}>
+          <Card.Content>
+            <Menu
+              visible={frequentTripsMenuVisible}
+              onDismiss={() => setFrequentTripsMenuVisible(false)}
+              anchor={
+                <Button
+                  mode="outlined"
+                  onPress={() => setFrequentTripsMenuVisible(true)}
+                  icon="history"
+                  style={styles.frequentTripsButton}
+                  contentStyle={styles.frequentTripsButtonContent}
+                >
+                  {frequentTrips.length > 0 ? `Frequent Trips (${frequentTrips.length})` : 'No Recent Trips'}
+                </Button>
+              }
+            >
+              {frequentTrips.map((trip, index) => (
+                <Menu.Item
+                  key={trip.id}
+                  onPress={() => handleFrequentTripSelect(trip)}
+                  title={`${trip.from} → ${trip.to}`}
+                  leadingIcon={index === 0 ? "star" : "history"}
+                  trailingIcon="chevron-right"
+                  titleStyle={index === 0 ? styles.mostFrequentTrip : styles.frequentTripItem}
+                />
+              ))}
+              {frequentTrips.length > 0 && <Divider />}
+              <Menu.Item
+                onPress={async () => {
+                  setFrequentTripsMenuVisible(false);
+                  try {
+                    await AsyncStorage.removeItem('tripHistory');
+                    setFrequentTrips([]);
+                    console.log('🗑️ Trip history cleared');
+                    Toast.show({
+                      type: 'success',
+                      text1: 'Trip history cleared',
+                      text2: 'Your frequent trips have been reset'
+                    });
+                  } catch (error) {
+                    console.error('Error clearing trip history:', error);
+                  }
+                }}
+                title="Clear History"
+                leadingIcon="delete-outline"
+                titleStyle={styles.clearHistoryItem}
+              />
+            </Menu>
+          </Card.Content>
+        </Card>
+
         {/* Enhanced From/To Input Fields with Autocomplete */}
         <Card style={styles.inputCard}>
           <Card.Content>
@@ -620,10 +765,36 @@ const styles = StyleSheet.create({
     // enabling the parent ScrollView to handle scrolling properly when results exceed screen height.
     padding: 10,
   },
+  frequentTripsCard: {
+    margin: 16,
+    marginBottom: 8,
+    elevation: 1,
+    borderRadius: 12,
+    backgroundColor: '#f8fafc',
+  },
+  frequentTripsButton: {
+    borderColor: '#3b82f6',
+    borderWidth: 1,
+  },
+  frequentTripsButtonContent: {
+    paddingVertical: 4,
+  },
+  mostFrequentTrip: {
+    fontWeight: 'bold',
+    color: '#1e40af',
+  },
+  frequentTripItem: {
+    color: '#374151',
+  },
+  clearHistoryItem: {
+    color: '#dc2626',
+    fontSize: 14,
+  },
   inputCard: {
     margin: 16,
     marginBottom: 8,
-    elevation: 4,
+    elevation: 2,
+    borderRadius: 12,
   },
   inputContainer: {
     marginBottom: 16,

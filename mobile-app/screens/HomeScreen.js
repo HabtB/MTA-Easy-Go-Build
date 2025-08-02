@@ -9,10 +9,14 @@ const HomeScreen = ({ navigation }) => {
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [recentTrips, setRecentTrips] = useState([]);
+  const [serviceStatus, setServiceStatus] = useState({});
+  const [frequentTrips, setFrequentTrips] = useState([]);
 
   useEffect(() => {
     loadUserData();
     fetchRecentActivity();
+    fetchServiceStatus();
+    loadFrequentTrips();
   }, []);
 
   const loadUserData = async () => {
@@ -58,6 +62,29 @@ const HomeScreen = ({ navigation }) => {
     }
   };
 
+  const fetchServiceStatus = async () => {
+    try {
+      console.log('🚇 Fetching real-time service status...');
+      const response = await api.get('/trips/service-status');
+      
+      if (response.data && response.data.serviceStatus) {
+        setServiceStatus(response.data.serviceStatus);
+        console.log('✅ Service status loaded:', Object.keys(response.data.serviceStatus).length, 'lines');
+      }
+    } catch (error) {
+      console.error('Error fetching service status:', error);
+      // Set fallback status if API fails
+      setServiceStatus({
+        '1': { status: 'Good Service', delay: 0 },
+        '4': { status: 'Good Service', delay: 0 },
+        '6': { status: 'Good Service', delay: 0 },
+        'N': { status: 'Delays', delay: 5 },
+        'Q': { status: 'Delays', delay: 5 },
+        'L': { status: 'Good Service', delay: 0 }
+      });
+    }
+  };
+
   const formatRelativeTime = (dateString) => {
     const date = new Date(dateString);
     const now = new Date();
@@ -71,17 +98,111 @@ const HomeScreen = ({ navigation }) => {
     return date.toLocaleDateString();
   };
 
+  // Load frequent trips from AsyncStorage for Quick Trip buttons
+  const loadFrequentTrips = async () => {
+    try {
+      const historyData = await AsyncStorage.getItem('tripHistory');
+      if (historyData) {
+        const history = JSON.parse(historyData);
+        // Get top 2 most frequent trips for Quick Trip buttons
+        const sortedTrips = Object.entries(history)
+          .map(([key, data]) => ({
+            from: data.from,
+            to: data.to,
+            count: data.count,
+            lastUsed: data.lastUsed
+          }))
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 2); // Only show top 2 for HomeScreen buttons
+        
+        setFrequentTrips(sortedTrips);
+        console.log('🏠 Loaded frequent trips for HomeScreen:', sortedTrips.length, 'trips');
+      } else {
+        console.log('🏠 No trip history found for HomeScreen quick buttons');
+        setFrequentTrips([]);
+      }
+    } catch (error) {
+      console.error('Error loading frequent trips for HomeScreen:', error);
+      setFrequentTrips([]);
+    }
+  };
+
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([loadUserData(), fetchRecentActivity()]);
+    await Promise.all([loadUserData(), fetchRecentActivity(), fetchServiceStatus(), loadFrequentTrips()]);
     setRefreshing(false);
   };
 
-  const handleQuickTrip = (from, to) => {
-    navigation.navigate('Plan', { 
-      screen: 'TripPlanner',
-      params: { from, to }
-    });
+  const handleQuickTrip = async (from, to) => {
+    console.log('🚀 Quick Trip: Planning route directly from', from, 'to', to);
+    
+    try {
+      setLoading(true);
+      
+      // Call backend proxy to get trip results directly
+      const response = await api.get(`/trips/proxy-directions?origin=${encodeURIComponent(from)}&destination=${encodeURIComponent(to)}&modes=subway,bus,walking`);
+      
+      console.log('✅ Quick Trip: Received response:', response.status);
+      
+      if (!response.data || response.data.status !== 'OK') {
+        console.error('❌ Quick Trip API response not OK:', response.data);
+        throw new Error(response.data?.error_message || 'No routes found');
+      }
+
+      // Parse Google's response (same logic as TripPlannerScreen)
+      const parsedRoutes = response.data.routes.map((googleRoute) => {
+        const legs = googleRoute.legs.flatMap((leg) => leg.steps.map((step) => ({
+          mode: step.travel_mode.toLowerCase() === 'walking' ? 'walk' : (step.travel_mode === 'TRANSIT' ? 'subway' : step.travel_mode.toLowerCase()),
+          from: step.travel_mode === 'TRANSIT' ? step.transit_details?.departure_stop?.name : (step.start_address || `${step.start_location?.lat ?? ''}, ${step.start_location?.lng ?? ''}`),
+          to: step.travel_mode === 'TRANSIT' ? step.transit_details?.arrival_stop?.name : (step.end_address || `${step.end_location?.lat ?? ''}, ${step.end_location?.lng ?? ''}`),
+          duration: Math.round(step.duration?.value / 60) || 0,
+          walkTime: step.travel_mode === 'WALKING' ? Math.round(step.duration?.value / 60) || 0 : 0,
+          rideTime: step.travel_mode === 'TRANSIT' ? Math.round(step.duration?.value / 60) || 0 : 0,
+          distance: step.distance ? (step.distance.value / 1609).toFixed(1) : '0',
+          trainLine: step.travel_mode === 'TRANSIT' ? step.transit_details?.line?.short_name || step.transit_details?.line?.name : null,
+          departureTime: step.transit_details?.departure_time?.text || 'Now',
+          arrivalTime: step.transit_details?.arrival_time?.text || '',
+          headsign: step.transit_details?.headsign || 'Downtown',
+          numStops: step.transit_details?.num_stops || 0,
+          realTimeStatus: response.data.mtaDelays?.[step.transit_details?.line?.short_name]?.status || 'On Time',
+        })));
+
+        return {
+          summary: `${Math.round(googleRoute.legs.reduce((total, leg) => total + leg.duration.value, 0) / 60)} min`,
+          legs,
+          totalDuration: Math.round(googleRoute.legs.reduce((total, leg) => total + leg.duration.value, 0) / 60),
+          totalDistance: (googleRoute.legs.reduce((total, leg) => total + leg.distance.value, 0) / 1609).toFixed(1),
+        };
+      });
+
+      console.log('📍 Quick Trip: Parsed routes:', parsedRoutes.length, 'routes found');
+      
+      // Navigate directly to TripResults with the parsed routes
+      console.log('🧭 Quick Trip: Navigating directly to TripResults...');
+      navigation.navigate('Plan', {
+        screen: 'TripResults',
+        params: { routes: parsedRoutes, from, to }
+      });
+      
+    } catch (error) {
+      console.error('❌ Quick Trip error:', error);
+      Alert.alert(
+        'Quick Trip Error',
+        `Could not plan route from ${from} to ${to}. Please try using the trip planner.`,
+        [
+          { text: 'OK' },
+          { 
+            text: 'Open Trip Planner', 
+            onPress: () => navigation.navigate('Plan', { 
+              screen: 'TripPlanner',
+              params: { from, to }
+            })
+          }
+        ]
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   const getGreeting = () => {
@@ -128,23 +249,37 @@ const HomeScreen = ({ navigation }) => {
           </Paragraph>
           
           <View style={styles.quickTripButtons}>
-            <Button
-              mode="contained"
-              onPress={() => handleQuickTrip('Union Square', 'Times Square')}
-              style={styles.quickTripButton}
-              contentStyle={styles.buttonContent}
-            >
-              Union Sq → Times Sq
-            </Button>
-            
-            <Button
-              mode="contained"
-              onPress={() => handleQuickTrip('Brooklyn Bridge', 'Grand Central')}
-              style={styles.quickTripButton}
-              contentStyle={styles.buttonContent}
-            >
-              Brooklyn Bridge → Grand Central
-            </Button>
+            {frequentTrips.length > 0 ? (
+              // Show personalized frequent trips
+              frequentTrips.map((trip, index) => (
+                <Button
+                  key={index}
+                  mode="contained"
+                  onPress={() => handleQuickTrip(trip.from, trip.to)}
+                  style={styles.quickTripButton}
+                  contentStyle={styles.buttonContent}
+                  icon={index === 0 ? "star" : "history"}
+                >
+                  {trip.from.length > 12 ? trip.from.substring(0, 12) + '...' : trip.from} → {trip.to.length > 12 ? trip.to.substring(0, 12) + '...' : trip.to}
+                </Button>
+              ))
+            ) : (
+              // Fallback for new users with no trip history
+              <>
+                <Button
+                  mode="outlined"
+                  onPress={() => navigation.navigate('Plan', { screen: 'TripPlanner' })}
+                  style={styles.quickTripButton}
+                  contentStyle={styles.buttonContent}
+                  icon="map-search"
+                >
+                  Plan Your First Trip
+                </Button>
+                <Text style={styles.noHistoryText}>
+                  Quick trips will appear here after you plan some routes
+                </Text>
+              </>
+            )}
           </View>
 
           <Button
@@ -163,9 +298,28 @@ const HomeScreen = ({ navigation }) => {
         <Card.Content>
           <Title style={styles.cardTitle}>🚨 Service Status</Title>
           <View style={styles.serviceStatus}>
-            <Chip icon="check-circle" style={styles.statusChip}>4/5/6 - Good Service</Chip>
-            <Chip icon="alert" style={[styles.statusChip, styles.delayChip]}>N/Q/R - Delays</Chip>
-            <Chip icon="check-circle" style={styles.statusChip}>L - Good Service</Chip>
+            {Object.keys(serviceStatus).length > 0 ? (
+              Object.entries(serviceStatus).slice(0, 6).map(([line, status]) => {
+                const isDelayed = status.status === 'Delays' || status.delay > 0;
+                const isPlannedWork = status.status === 'Planned Work';
+                
+                return (
+                  <Chip 
+                    key={line}
+                    icon={isDelayed ? "alert" : isPlannedWork ? "wrench" : "check-circle"}
+                    style={[
+                      styles.statusChip, 
+                      isDelayed && styles.delayChip,
+                      isPlannedWork && styles.plannedWorkChip
+                    ]}
+                  >
+                    {line} - {status.status}
+                  </Chip>
+                );
+              })
+            ) : (
+              <Chip icon="loading" style={styles.statusChip}>Loading service status...</Chip>
+            )}
           </View>
           <Button
             mode="text"
@@ -323,7 +477,15 @@ const styles = StyleSheet.create({
   },
   quickTripButton: {
     flex: 0.48,
-    backgroundColor: '#059669',
+    marginBottom: 8,
+  },
+  noHistoryText: {
+    textAlign: 'center',
+    color: '#6b7280',
+    fontSize: 14,
+    fontStyle: 'italic',
+    marginTop: 8,
+    paddingHorizontal: 16,
   },
   customTripButton: {
     borderColor: '#059669',
@@ -343,6 +505,9 @@ const styles = StyleSheet.create({
   },
   delayChip: {
     backgroundColor: '#fef3c7',
+  },
+  plannedWorkChip: {
+    backgroundColor: '#e0f2fe',
   },
   viewAllButton: {
     alignSelf: 'flex-start',

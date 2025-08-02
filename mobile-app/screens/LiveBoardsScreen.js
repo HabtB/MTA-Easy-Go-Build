@@ -1,5 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, RefreshControl, Alert } from 'react-native';
+import { 
+  View, 
+  StyleSheet, 
+  ScrollView, 
+  RefreshControl, 
+  Alert, 
+  FlatList
+} from 'react-native';
 import { 
   Card, 
   Title, 
@@ -12,90 +19,202 @@ import {
   Searchbar
 } from 'react-native-paper';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Location from 'expo-location';
+import { api } from '../config/api';
 
 const LiveBoardsScreen = ({ navigation }) => {
   const [stations, setStations] = useState([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [filteredStations, setFilteredStations] = useState([]);
+  const [locationEnabled, setLocationEnabled] = useState(false);
+  const [userLocation, setUserLocation] = useState(null);
+  const [locationLoading, setLocationLoading] = useState(false);
   const [selectedStation, setSelectedStation] = useState(null);
 
   useEffect(() => {
+    checkLocationPermission();
     loadNearbyStations();
   }, []);
 
-  const loadNearbyStations = async () => {
+  const checkLocationPermission = async () => {
+    try {
+      const { status } = await Location.getForegroundPermissionsAsync();
+      if (status === 'granted') {
+        setLocationEnabled(true);
+        console.log('📍 Location permission already granted');
+      } else {
+        console.log('📍 Location permission not granted, will use default stations');
+        setLocationEnabled(false);
+      }
+    } catch (error) {
+      console.error('Error checking location permission:', error);
+      setLocationEnabled(false);
+    }
+  };
+
+  const requestLocationPermission = async () => {
+    try {
+      setLocationLoading(true);
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      
+      if (status === 'granted') {
+        setLocationEnabled(true);
+        console.log('📍 Location permission granted');
+        await getCurrentLocation();
+      } else {
+        Alert.alert(
+          'Location Permission',
+          'Location access is needed to find nearby subway stations. You can still browse stations manually.',
+          [{ text: 'OK' }]
+        );
+        setLocationEnabled(false);
+      }
+    } catch (error) {
+      console.error('Error requesting location permission:', error);
+      Alert.alert('Error', 'Failed to request location permission');
+      setLocationEnabled(false);
+    } finally {
+      setLocationLoading(false);
+    }
+  };
+
+  const getCurrentLocation = async () => {
+    try {
+      setLocationLoading(true);
+      console.log('📍 Getting current location...');
+      
+      const location = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+        timeout: 10000,
+      });
+      
+      const { latitude, longitude } = location.coords;
+      setUserLocation({ lat: latitude, lng: longitude });
+      console.log(`📍 Location found: ${latitude}, ${longitude}`);
+      
+      // Load nearby stations based on current location
+      await loadNearbyStations(latitude, longitude);
+    } catch (error) {
+      console.error('Error getting location:', error);
+      Alert.alert(
+        'Location Error',
+        'Could not get your current location. Loading default stations instead.',
+        [{ text: 'OK' }]
+      );
+      // Fallback to default stations
+      await loadNearbyStations();
+    } finally {
+      setLocationLoading(false);
+    }
+  };
+
+  const loadNearbyStations = async (lat = null, lng = null) => {
     setLoading(true);
     try {
-      // Mock nearby stations data - in real app, this would use location services
-      const mockStations = [
-        {
-          id: 1,
-          name: 'Union Square - 14th St',
-          lines: ['4', '5', '6', 'L', 'N', 'Q', 'R', 'W'],
-          distance: '0.1 mi',
-          arrivals: [
-            { line: '4', direction: 'Uptown', time: '2 min', status: 'On Time' },
-            { line: '6', direction: 'Uptown', time: '4 min', status: 'On Time' },
-            { line: 'L', direction: 'Brooklyn', time: '6 min', status: 'Delayed' },
-            { line: 'N', direction: 'Queens', time: '8 min', status: 'On Time' },
-          ]
-        },
-        {
-          id: 2,
-          name: 'Times Square - 42nd St',
-          lines: ['1', '2', '3', '7', 'N', 'Q', 'R', 'W', 'S'],
-          distance: '0.3 mi',
-          arrivals: [
-            { line: '1', direction: 'Uptown', time: '1 min', status: 'Approaching' },
-            { line: '7', direction: 'Queens', time: '3 min', status: 'On Time' },
-            { line: 'N', direction: 'Brooklyn', time: '5 min', status: 'On Time' },
-            { line: 'R', direction: 'Brooklyn', time: '7 min', status: 'On Time' },
-          ]
-        },
-        {
-          id: 3,
-          name: 'Grand Central - 42nd St',
-          lines: ['4', '5', '6', '7'],
-          distance: '0.5 mi',
-          arrivals: [
-            { line: '4', direction: 'Uptown', time: '2 min', status: 'On Time' },
-            { line: '5', direction: 'Uptown', time: '4 min', status: 'On Time' },
-            { line: '6', direction: 'Downtown', time: '3 min', status: 'On Time' },
-            { line: '7', direction: 'Queens', time: '6 min', status: 'On Time' },
-          ]
-        },
-        {
-          id: 4,
-          name: 'Brooklyn Bridge - City Hall',
-          lines: ['4', '5', '6'],
-          distance: '0.7 mi',
-          arrivals: [
-            { line: '4', direction: 'Brooklyn', time: '3 min', status: 'On Time' },
-            { line: '5', direction: 'Brooklyn', time: '5 min', status: 'On Time' },
-            { line: '6', direction: 'Brooklyn', time: '8 min', status: 'Delayed' },
-          ]
+      if (lat && lng) {
+        console.log(`🚇 Loading nearby stations for location: ${lat}, ${lng}`);
+        
+        // Use location-based API endpoint
+        const response = await api.get(`/trips/nearby-stations?lat=${lat}&lng=${lng}&radius=2000`);
+        const nearbyData = response.data;
+        
+        if (nearbyData.error) {
+          console.warn('Backend returned error:', nearbyData.error);
+          await loadDefaultStations();
+        } else {
+          // Transform backend data to match frontend expectations
+          const transformedStations = nearbyData.stations.map((station, index) => ({
+            id: index + 1,
+            name: station.name,
+            stationId: station.id,
+            lines: station.lines || [],
+            distance: station.distanceText,
+            coordinates: station.coordinates,
+            arrivals: station.arrivals.map(arrival => ({
+              line: arrival.line,
+              direction: arrival.direction,
+              time: `${arrival.minutes} min`,
+              status: arrival.status
+            }))
+          }));
+          
+          setStations(transformedStations);
+          console.log('✅ Loaded', transformedStations.length, 'nearby stations with live data');
         }
-      ];
-
-      setStations(mockStations);
+      } else {
+        // Load default popular stations
+        await loadDefaultStations();
+      }
     } catch (error) {
       console.error('Error loading stations:', error);
       Alert.alert('Error', 'Failed to load station information');
+      await loadDefaultStations();
     } finally {
       setLoading(false);
     }
   };
 
+  const loadDefaultStations = async () => {
+    try {
+      console.log('🚇 Loading default station data...');
+      
+      // Load data for popular NYC stations from backend
+      const stationIds = ['Union-Sq', 'Times-Sq', 'Grand-Central'];
+      const stationPromises = stationIds.map(async (stationId, index) => {
+        try {
+          const response = await api.get(`/trips/live-boards?station=${stationId}`);
+          const stationData = response.data;
+          
+          return {
+            id: index + 1,
+            name: stationData.station,
+            stationId: stationData.stationId,
+            lines: stationData.lines || [],
+            distance: 'Popular station',
+            coordinates: stationData.coordinates,
+            arrivals: stationData.arrivals.map(arrival => ({
+              line: arrival.line,
+              direction: arrival.direction,
+              time: `${arrival.minutes} min`,
+              status: arrival.status
+            }))
+          };
+        } catch (error) {
+          console.error(`Error loading station ${stationId}:`, error);
+          return null;
+        }
+      });
+      
+      const stationResults = await Promise.all(stationPromises);
+      const validStations = stationResults.filter(station => station !== null);
+      
+      setStations(validStations);
+      console.log('✅ Loaded', validStations.length, 'default stations with live data');
+    } catch (error) {
+      console.error('Error loading default stations:', error);
+      setStations([]);
+    }
+  };
+
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadNearbyStations();
+    if (userLocation) {
+      await loadNearbyStations(userLocation.lat, userLocation.lng);
+    } else {
+      await loadNearbyStations();
+    }
     setRefreshing(false);
   };
 
-  const filteredStations = stations.filter(station =>
-    station.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  // Filter stations based on search query
+  useEffect(() => {
+    const filtered = stations.filter(station =>
+      station.name.toLowerCase().includes(searchQuery.toLowerCase())
+    );
+    setFilteredStations(filtered);
+  }, [stations, searchQuery]);
 
   const getStatusColor = (status) => {
     switch (status?.toLowerCase()) {
@@ -232,14 +351,29 @@ const LiveBoardsScreen = ({ navigation }) => {
             <Text style={styles.headerSubtitle}>
               Real-time arrivals for stations near you
             </Text>
-            <Button
-              mode="text"
-              onPress={() => Alert.alert('Location', 'Location services feature coming soon!')}
-              style={styles.locationButton}
-              icon="crosshairs-gps"
-            >
-              Update Location
-            </Button>
+            <View style={styles.locationButtonsContainer}>
+              <Button
+                mode="text"
+                onPress={locationEnabled ? getCurrentLocation : requestLocationPermission}
+                style={styles.locationButton}
+                icon={locationEnabled ? "crosshairs-gps" : "map-marker-outline"}
+                loading={locationLoading}
+                disabled={locationLoading}
+              >
+                {locationLoading ? 'Getting Location...' : locationEnabled ? 'Update Location' : 'Enable Location'}
+              </Button>
+              
+              {/* Testing button for simulator */}
+              <Button
+                mode="outlined"
+                onPress={() => loadNearbyStations(40.7589545, -73.9851615)} // Times Square coordinates
+                style={styles.testLocationButton}
+                icon="map-marker"
+                compact
+              >
+                Test NYC Location
+              </Button>
+            </View>
           </Card.Content>
         </Card>
 
@@ -346,8 +480,20 @@ const styles = StyleSheet.create({
     color: '#cbd5e1',
     marginBottom: 12,
   },
+  locationButtonsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   locationButton: {
-    alignSelf: 'flex-start',
+    flex: 1,
+    minWidth: 120,
+  },
+  testLocationButton: {
+    borderColor: '#059669',
+    borderWidth: 1,
   },
   card: {
     margin: 16,

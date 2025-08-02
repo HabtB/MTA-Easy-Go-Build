@@ -90,6 +90,7 @@ const DottedLine = ({ height = 48, color = '#10b981' }) => {
 
 function TripResultsScreen({ route, navigation }) {
   const { routes, from, to } = route.params;
+  const [selectedRouteIndex, setSelectedRouteIndex] = React.useState(0);
   
   if (!routes || routes.length === 0) {
     return (
@@ -103,7 +104,7 @@ function TripResultsScreen({ route, navigation }) {
     );
   }
 
-  const mainRoute = routes[0];
+  const mainRoute = routes[selectedRouteIndex];
   console.log('🎨 Rendering trip results:', mainRoute);
 
   return (
@@ -126,6 +127,19 @@ function TripResultsScreen({ route, navigation }) {
           {mainRoute.legs.map((leg, index) => {
             const isWalk = leg.mode === 'walk';
             const isSubway = leg.mode === 'subway';
+            // Detect bus routes by line name (M19, M4, B19, etc.)
+            const line = leg.trainLine?.replace(' Line', '') || '';
+            const isBus = line === 'M19' || line === 'M4' || line.startsWith('M') || line.startsWith('B') || (leg.mode === 'bus');
+            
+            // Debug logging to understand the data structure
+            console.log('🚌 Debug leg data:', {
+              mode: leg.mode,
+              trainLine: leg.trainLine,
+              line: line,
+              isBus: isBus,
+              isWalk: isWalk,
+              isSubway: isSubway
+            });
             const isLast = index === mainRoute.legs.length - 1;
             
             return (
@@ -159,13 +173,13 @@ function TripResultsScreen({ route, navigation }) {
                   <View style={styles.timelineIconContainer}>
                     <View style={[
                       styles.timelineIcon,
-                      isWalk ? styles.walkIcon : styles.trainIcon,
-                      isSubway && { backgroundColor: getTrainLineColor(leg.trainLine?.replace(' Line', '') || '1') }
+                      isWalk ? styles.walkIcon : (isBus ? styles.busIcon : styles.trainIcon),
+                      (isSubway || isBus) && { backgroundColor: getTrainLineColor(line || '1') }
                     ]}>
                       <Ionicons 
-                        name={isWalk ? "walk" : "train"} 
+                        name={isWalk ? "walk" : (isBus ? "bus" : "train")} 
                         size={14} 
-                        color={isWalk ? "#059669" : getTextColorForBackground(getTrainLineColor(leg.trainLine?.replace(' Line', '') || '1'))}
+                        color={isWalk ? "#059669" : getTextColorForBackground(getTrainLineColor(line || '1'))}
                       />
                     </View>
                   </View>
@@ -173,11 +187,7 @@ function TripResultsScreen({ route, navigation }) {
                   <View style={styles.timelineContent}>
                     <View style={styles.stepHeader}>
                       <Text style={styles.stepTitle}>
-                        {isWalk ? 'Walk' : (() => {
-                          const line = leg.trainLine?.replace(' Line', '') || '1';
-                          const isBus = line === 'M19' || line === 'M4';
-                          return `${line} ${isBus ? 'Bus' : 'Train'}`;
-                        })()}
+                        {isWalk ? 'Walk' : `${line} ${isBus ? 'Bus' : 'Train'}`}
                       </Text>
                       <Text style={styles.stepDuration}>{String(leg.duration || 0)} min</Text>
                     </View>
@@ -190,7 +200,7 @@ function TripResultsScreen({ route, navigation }) {
                       To: {getStationName(leg.to)}
                     </Text>
                     
-                    {isSubway && (
+                    {(isSubway || isBus) && (
                       <Text style={styles.stepDetails}>
                         {String(leg.numStops || 0)} stops • {String(leg.headsign || 'Unknown')}
                       </Text>
@@ -223,18 +233,33 @@ function TripResultsScreen({ route, navigation }) {
         {routes.length > 1 && (
           <View style={styles.alternativesContainer}>
             <Text style={styles.alternativesTitle}>Alternative Routes</Text>
-            {routes.slice(1, 3).map((altRoute, index) => (
-              <TouchableOpacity key={index} style={styles.alternativeRoute}>
-                <View style={styles.altRouteInfo}>
-                  <Text style={styles.altRouteDuration}>{String(altRoute.duration || 0)} min</Text>
-                  <Text style={styles.altRouteDetails}>
-                    {altRoute.legs.filter(leg => leg.mode === 'subway').length} train{altRoute.legs.filter(leg => leg.mode === 'subway').length !== 1 ? 's' : ''} • 
-                    {String(altRoute.totalWalk || 0)} min walk
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color="#9ca3af" />
-              </TouchableOpacity>
-            ))}
+            {routes.slice(1, 3).map((altRoute, index) => {
+              const actualIndex = index + 1; // Since we're slicing from index 1
+              const isSelected = selectedRouteIndex === actualIndex;
+              
+              return (
+                <TouchableOpacity 
+                  key={index} 
+                  style={[styles.alternativeRoute, isSelected && styles.selectedAlternativeRoute]}
+                  onPress={() => setSelectedRouteIndex(actualIndex)}
+                >
+                  <View style={styles.altRouteInfo}>
+                    <Text style={[styles.altRouteDuration, isSelected && styles.selectedText]}>
+                      {String(altRoute.duration || 0)} min
+                    </Text>
+                    <Text style={[styles.altRouteDetails, isSelected && styles.selectedText]}>
+                      {altRoute.legs.filter(leg => leg.mode === 'subway' || leg.mode === 'bus').length} transit • 
+                      {String(altRoute.totalWalk || 0)} min walk
+                    </Text>
+                  </View>
+                  <Ionicons 
+                    name={isSelected ? "checkmark-circle" : "chevron-forward"} 
+                    size={16} 
+                    color={isSelected ? "#10b981" : "#9ca3af"} 
+                  />
+                </TouchableOpacity>
+              );
+            })}
           </View>
         )}
       </ScrollView>
@@ -342,6 +367,9 @@ const styles = StyleSheet.create({
   },
   trainIcon: {
     backgroundColor: '#6366f1',
+  },
+  busIcon: {
+    backgroundColor: '#f59e0b',
   },
   connectingLine: {
     position: 'absolute',
@@ -466,6 +494,16 @@ const styles = StyleSheet.create({
   altRouteDetails: {
     fontSize: 11,
     color: '#6b7280',
+  },
+  selectedAlternativeRoute: {
+    backgroundColor: '#f0fdf4',
+    borderColor: '#10b981',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+  },
+  selectedText: {
+    color: '#10b981',
   },
 });
 
